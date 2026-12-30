@@ -31,11 +31,11 @@ struct Config {
     bool   team_check   = true;
 
     // visuals / esp
-    bool  esp_box       = false;
+    bool  esp_box       = true;
     bool  esp_skeleton  = false;
-    bool  esp_health    = false;
-    bool  esp_name      = false;
-    bool  esp_distance  = false;
+    bool  esp_health    = true;
+    bool  esp_name      = true;
+    bool  esp_distance  = true;
     bool  esp_radar     = false;
     bool  no_recoil     = false;
     bool  no_spread     = false;
@@ -53,6 +53,7 @@ public:
     bool attached = false;
     Vec3 local_pos{};
     int  local_team = 0;
+    float view_matrix[16]{};
 
     bool attach(const std::string& process_name) {
         attached = mem.attach(process_name);
@@ -70,6 +71,13 @@ public:
 
         local_pos  = mem.read<Vec3>(local_ptr + offsets::player_pos);
         local_team = mem.read<int>(local_ptr + offsets::player_team);
+
+        // view matrix
+        uintptr_t vm_addr = base + offsets::view_matrix;
+        if (vm_addr) {
+            SIZE_T read = 0;
+            ReadProcessMemory(mem.handle, (LPCVOID)vm_addr, view_matrix, sizeof(view_matrix), &read);
+        }
 
         std::vector<Player> next;
         uintptr_t ent_base = base + offsets::entity_list;
@@ -95,7 +103,8 @@ public:
         players.swap(next);
     }
 
-    bool world_to_screen(const Vec3& world, const float* vm, Vec2& out, int sw, int sh) {
+    bool world_to_screen(const Vec3& world, Vec2& out, int sw, int sh) const {
+        const float* vm = view_matrix;
         float clip_x = world.x * vm[0] + world.y * vm[4] + world.z * vm[8]  + vm[12];
         float clip_y = world.x * vm[1] + world.y * vm[5] + world.z * vm[9]  + vm[13];
         float clip_w = world.x * vm[3] + world.y * vm[7] + world.z * vm[11] + vm[15];
