@@ -1,10 +1,9 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi.h>
-#include <shellapi.h>
 #include <thread>
 #include <chrono>
-#include <string>
+#include <cmath>
 
 #include "imgui.h"
 #include "imgui_impl_win32.h"
@@ -18,7 +17,6 @@
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
-#pragma comment(lib, "shell32.lib")
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -33,7 +31,6 @@ static bool  g_show_menu = true;
 static Cheat g_cheat;
 static AuthResult g_auth;
 
-// ---------------- D3D11 ----------------
 static bool create_device(HWND hwnd) {
     DXGI_SWAP_CHAIN_DESC sd{};
     sd.BufferCount = 2;
@@ -67,28 +64,77 @@ static void cleanup_device() {
     if (g_device) { g_device->Release(); g_device = nullptr; }
 }
 
-// ---------------- WNDPROC ----------------
 static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return true;
     if (msg == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProc(hwnd, msg, wp, lp);
 }
 
-// alterna click-through: menu visivel = janela recebe mouse; escondido = jogo recebe
 static void set_clickthrough(bool through) {
     LONG_PTR ex = GetWindowLongPtrW(g_hwnd, GWL_EXSTYLE);
-    if (through) {
-        ex |= WS_EX_TRANSPARENT;
-    } else {
-        ex &= ~WS_EX_TRANSPARENT;
-    }
+    if (through) ex |= WS_EX_TRANSPARENT;
+    else         ex &= ~WS_EX_TRANSPARENT;
     SetWindowLongPtrW(g_hwnd, GWL_EXSTYLE, ex);
-    // forca o sistema a reavaliar a janela layered
     SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
-// ---------------- cheats thread ----------------
+// ---- desenho do ESP (ImGui foreground) ----
+static void draw_esp(int sw, int sh) {
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+
+    std::lock_guard<std::mutex> lk(g_cheat.mtx);
+    for (const auto& p : g_cheat.players) {
+        if (p.addr == 0) continue;
+        if (g_cheat.cfg.team_check && p.team == g_cheat.local_team) continue;
+
+        Vec2 head2, foot2;
+        Vec3 foot_world = p.pos;
+        foot_world.z -= 70.0f; // altura aproximada do pé
+
+        if (!g_cheat.world_to_screen(p.head, head2, sw, sh)) continue;
+        if (!g_cheat.world_to_screen(foot_world, foot2, sw, sh)) continue;
+
+        float box_h = foot2.y - head2.y;
+        if (box_h <= 0) continue;
+        float box_w = box_h * 0.45f;
+
+        float x = head2.x - box_w * 0.5f;
+        float y = head2.y;
+
+        ImU32 col = IM_COL32(
+            (int)(g_cheat.cfg.color[0] * 255),
+            (int)(g_cheat.cfg.color[1] * 255),
+            (int)(g_cheat.cfg.color[2] * 255),
+            255);
+
+        if (g_cheat.cfg.esp_box) {
+            dl->AddRect(ImVec2(x, y), ImVec2(x + box_w, y + box_h), col, 0.0f, 0, g_cheat.cfg.esp_thickness);
+        }
+
+        if (g_cheat.cfg.esp_health) {
+            float hf = (float)p.health / 100.0f;
+            if (hf > 1.0f) hf = 1.0f;
+            float bar_x = x - 5.0f;
+            dl->AddRectFilled(ImVec2(bar_x, y), ImVec2(bar_x + 2.0f, y + box_h), IM_COL32(0,0,0,160));
+            dl->AddRectFilled(ImVec2(bar_x, y + box_h * (1.0f - hf)), ImVec2(bar_x + 2.0f, y + box_h),
+                              IM_COL32(0, 255, 0, 255));
+        }
+
+        if (g_cheat.cfg.esp_name && !p.name.empty()) {
+            dl->AddText(ImVec2(x, y - 14.0f), col, p.name.c_str());
+        }
+
+        if (g_cheat.cfg.esp_distance) {
+            float d = Cheat::dist(g_cheat.local_pos, p.pos);
+            char buf[32];
+            snprintf(buf, sizeof(buf), "[%.0fm]", d);
+            dl->AddText(ImVec2(x, y + box_h + 2.0f), col, buf);
+        }
+    }
+}
+
+// ---- cheats thread (aimbot) ----
 static void cheat_thread() {
     while (true) {
         if (!g_cheat.attached) {
@@ -96,13 +142,59 @@ static void cheat_thread() {
         }
         if (g_cheat.attached) {
             g_cheat.update();
+
+            if (g_cheat.cfg.aim_enable &&
+                (GetAsyncKeyState(g_cheat.cfg.aim_key) & 0x8000)) {
+
+                std::lock_guard<std::mutex> lk(g_cheat.mtx);
+                int sw = GetSystemMetrics(SM_CXSCREEN);
+                int sh = GetSystemMetrics(SM_CYSCREEN);
+
+                Player* best = nullptr;
+                float best_fov = g_cheat.cfg.aim_fov;
+
+                for (auto& p : g_cheat.players) {
+                    if (g_cheat.cfg.team_check && p.team == g_cheat.local_team) continue;
+                    if (Cheat::dist(g_cheat.local_pos, p.pos) > g_cheat.cfg.aim_max_dist) continue;
+
+                    Vec2 s;
+                    if (!g_cheat.world_to_screen(p.head, s, sw, sh)) continue;
+
+                    float dx = s.x - (sw * 0.5f);
+                    float dy = s.y - (sh * 0.5f);
+                    float fov = sqrtf(dx*dx + dy*dy);
+                    if (fov < best_fov) {
+                        best_fov = fov;
+                        best = &p;
+                    }
+                }
+
+                if (best) {
+                    Vec2 s;
+                    if (g_cheat.world_to_screen(best->head, s, sw, sh)) {
+                        float target_x = s.x;
+                        float target_y = s.y;
+                        POINT cur{};
+                        GetCursorPos(&cur);
+
+                        float smooth = g_cheat.cfg.aim_smooth;
+                        if (smooth < 1.0f) smooth = 1.0f;
+
+                        float move_x = (target_x - cur.x) / smooth;
+                        float move_y = (target_y - cur.y) / smooth;
+
+                        mouse_event(MOUSEEVENTF_MOVE, (DWORD)move_x, (DWORD)move_y, 0, 0);
+                    }
+                }
+            }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }
 
-// ---------------- main ----------------
 int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
+    offsets::load();
+
     g_auth.valid = true;
     g_auth.message = "auth disabled (dev build)";
     g_auth.plan = "dev";
@@ -165,6 +257,7 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
         ImGui::NewFrame();
 
         if (g_show_menu) draw_menu(g_cheat, g_auth);
+        if (g_cheat.attached) draw_esp(sw, sh);
 
         ImGui::Render();
         g_ctx->OMSetRenderTargets(1, &g_rtv, nullptr);
