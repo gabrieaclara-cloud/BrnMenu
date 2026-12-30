@@ -72,7 +72,6 @@ public:
         local_pos  = mem.read<Vec3>(local_ptr + offsets::player_pos);
         local_team = mem.read<int>(local_ptr + offsets::player_team);
 
-        // view matrix
         uintptr_t vm_addr = base + offsets::view_matrix;
         if (vm_addr) {
             SIZE_T read = 0;
