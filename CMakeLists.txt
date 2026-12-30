@@ -38,3 +38,8 @@ if (MSVC)
     target_compile_options(BrnMenu PRIVATE /W3 /O2)
     target_link_options(BrnMenu PRIVATE /SUBSYSTEM:WINDOWS)
 endif()
+add_custom_command(TARGET BrnMenu POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/offsets.txt"
+        "$<TARGET_FILE_DIR:BrnMenu>/offsets.txt"
+)
