@@ -4,6 +4,7 @@
 #include <thread>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 
 #include "imgui.h"
 #include "imgui_impl_win32.h"
@@ -79,7 +80,27 @@ static void set_clickthrough(bool through) {
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
-// ---- desenho do ESP (ImGui foreground) ----
+// ---- caixas de teste (independem de offset) ----
+static void draw_debug_boxes(int sw, int sh) {
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImU32 red = IM_COL32(255, 60, 60, 255);
+    ImU32 green = IM_COL32(60, 255, 100, 255);
+
+    // centro
+    float cx = sw * 0.5f, cy = sh * 0.5f;
+    dl->AddRect(ImVec2(cx - 40, cy - 80), ImVec2(cx + 40, cy + 80), red, 0.0f, 0, 2.0f);
+    dl->AddText(ImVec2(cx - 35, cy - 100), red, "BRN TEST CENTER");
+
+    // esquerda
+    dl->AddRect(ImVec2(sw * 0.15f, sh * 0.3f), ImVec2(sw * 0.15f + 60, sh * 0.3f + 120), green, 0.0f, 0, 2.0f);
+    dl->AddText(ImVec2(sw * 0.15f, sh * 0.3f - 18), green, "TEST LEFT");
+
+    // direita
+    dl->AddRect(ImVec2(sw * 0.8f, sh * 0.3f), ImVec2(sw * 0.8f + 60, sh * 0.3f + 120), green, 0.0f, 0, 2.0f);
+    dl->AddText(ImVec2(sw * 0.8f, sh * 0.3f - 18), green, "TEST RIGHT");
+}
+
+// ---- desenho do ESP real ----
 static void draw_esp(int sw, int sh) {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
 
@@ -90,7 +111,7 @@ static void draw_esp(int sw, int sh) {
 
         Vec2 head2, foot2;
         Vec3 foot_world = p.pos;
-        foot_world.z -= 70.0f; // altura aproximada do pé
+        foot_world.z -= 70.0f;
 
         if (!g_cheat.world_to_screen(p.head, head2, sw, sh)) continue;
         if (!g_cheat.world_to_screen(foot_world, foot2, sw, sh)) continue;
@@ -134,7 +155,6 @@ static void draw_esp(int sw, int sh) {
     }
 }
 
-// ---- cheats thread (aimbot) ----
 static void cheat_thread() {
     while (true) {
         if (!g_cheat.attached) {
@@ -172,18 +192,16 @@ static void cheat_thread() {
                 if (best) {
                     Vec2 s;
                     if (g_cheat.world_to_screen(best->head, s, sw, sh)) {
-                        float target_x = s.x;
-                        float target_y = s.y;
                         POINT cur{};
                         GetCursorPos(&cur);
 
                         float smooth = g_cheat.cfg.aim_smooth;
                         if (smooth < 1.0f) smooth = 1.0f;
 
-                        float move_x = (target_x - cur.x) / smooth;
-                        float move_y = (target_y - cur.y) / smooth;
+                        float move_x = (s.x - cur.x) / smooth;
+                        float move_y = (s.y - cur.y) / smooth;
 
-                        mouse_event(MOUSEEVENTF_MOVE, (DWORD)move_x, (DWORD)move_y, 0, 0);
+                        mouse_event(MOUSEEVENTF_MOVE, (int)move_x, (int)move_y, 0, 0);
                     }
                 }
             }
@@ -257,6 +275,9 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
         ImGui::NewFrame();
 
         if (g_show_menu) draw_menu(g_cheat, g_auth);
+        
+        // desenha os testes sempre
+        draw_debug_boxes(sw, sh);
         if (g_cheat.attached) draw_esp(sw, sh);
 
         ImGui::Render();
