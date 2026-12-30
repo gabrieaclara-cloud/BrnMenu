@@ -31,7 +31,7 @@ static HWND  g_hwnd = nullptr;
 static bool  g_show_menu = true;
 
 static Cheat g_cheat;
-static AuthResult g_auth; // vazio, sem validacao
+static AuthResult g_auth;
 
 // ---------------- D3D11 ----------------
 static bool create_device(HWND hwnd) {
@@ -74,6 +74,20 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProc(hwnd, msg, wp, lp);
 }
 
+// alterna click-through: menu visivel = janela recebe mouse; escondido = jogo recebe
+static void set_clickthrough(bool through) {
+    LONG_PTR ex = GetWindowLongPtrW(g_hwnd, GWL_EXSTYLE);
+    if (through) {
+        ex |= WS_EX_TRANSPARENT;
+    } else {
+        ex &= ~WS_EX_TRANSPARENT;
+    }
+    SetWindowLongPtrW(g_hwnd, GWL_EXSTYLE, ex);
+    // forca o sistema a reavaliar a janela layered
+    SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
 // ---------------- cheats thread ----------------
 static void cheat_thread() {
     while (true) {
@@ -89,13 +103,11 @@ static void cheat_thread() {
 
 // ---------------- main ----------------
 int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
-    // sem auth: abre direto
     g_auth.valid = true;
     g_auth.message = "auth disabled (dev build)";
     g_auth.plan = "dev";
     g_auth.days_left = 0;
 
-    // janela overlay layered + transparente
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.style = CS_CLASSDC;
@@ -108,7 +120,7 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
     int sh = GetSystemMetrics(SM_CYSCREEN);
 
     g_hwnd = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED,
+        WS_EX_TOPMOST | WS_EX_LAYERED,
         wc.lpszClassName, L"Brn Menu",
         WS_POPUP,
         0, 0, sw, sh,
@@ -145,6 +157,7 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
 
         if (GetAsyncKeyState(VK_INSERT) & 1) {
             g_show_menu = !g_show_menu;
+            set_clickthrough(!g_show_menu);
         }
 
         ImGui_ImplDX11_NewFrame();
