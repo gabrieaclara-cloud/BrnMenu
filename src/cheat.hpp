@@ -4,6 +4,7 @@
 #include <vector>
 #include <string>
 #include <mutex>
+#include <cstdio>
 #include "memory.hpp"
 #include "offsets.hpp"
 
@@ -20,7 +21,6 @@ struct Player {
 };
 
 struct Config {
-    // aimbot
     bool   aim_enable   = false;
     int    aim_key      = VK_RBUTTON;
     float  aim_fov      = 120.0f;
@@ -30,7 +30,6 @@ struct Config {
     bool   vis_check    = true;
     bool   team_check   = true;
 
-    // visuals / esp
     bool  esp_box       = true;
     bool  esp_skeleton  = false;
     bool  esp_health    = true;
@@ -55,8 +54,15 @@ public:
     int  local_team = 0;
     float view_matrix[16]{};
 
+    // diagnosticos para a aba Config
+    DWORD last_pid = 0;
+    uintptr_t last_base = 0;
+    uintptr_t last_local_ptr = 0;
+    uintptr_t last_ent_base = 0;
+
     bool attach(const std::string& process_name) {
         attached = mem.attach(process_name);
+        last_pid = mem.pid;
         return attached;
     }
 
@@ -64,9 +70,11 @@ public:
         if (!attached) return;
 
         uintptr_t base = mem.module_base(offsets::game_module);
+        last_base = base;
         if (!base) return;
 
         uintptr_t local_ptr = mem.read<uintptr_t>(base + offsets::local_player);
+        last_local_ptr = local_ptr;
         if (!local_ptr) return;
 
         local_pos  = mem.read<Vec3>(local_ptr + offsets::player_pos);
@@ -80,6 +88,8 @@ public:
 
         std::vector<Player> next;
         uintptr_t ent_base = base + offsets::entity_list;
+        last_ent_base = ent_base;
+
         for (int i = 0; i < offsets::max_entities; ++i) {
             uintptr_t ent = mem.read<uintptr_t>(ent_base + i * 8);
             if (!ent) continue;
