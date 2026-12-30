@@ -35,7 +35,7 @@ inline void draw_menu(Cheat& c, const AuthResult& auth) {
     colors[ImGuiCol_HeaderActive]    = ImVec4(0.25f, 0.30f, 0.38f, 1.00f);
     colors[ImGuiCol_Tab]             = ImVec4(0.11f, 0.12f, 0.16f, 1.00f);
     colors[ImGuiCol_TabHovered]      = ImVec4(0.20f, 0.24f, 0.30f, 1.00f);
-    colors[ImGuiCol_TabActive]       = ImVec4(0.16f, 0.19f, 0.25f, 1.00f);
+    colors[ImGuiCol_TabSelected]     = ImVec4(0.16f, 0.19f, 0.25f, 1.00f);
     colors[ImGuiCol_TitleBg]         = ImVec4(0.09f, 0.10f, 0.13f, 1.00f);
     colors[ImGuiCol_TitleBgActive]   = ImVec4(0.09f, 0.10f, 0.13f, 1.00f);
     colors[ImGuiCol_Text]            = ImVec4(0.92f, 0.94f, 0.98f, 1.00f);
