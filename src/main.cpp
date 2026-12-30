@@ -5,7 +5,6 @@
 #include <thread>
 #include <chrono>
 #include <string>
-#include <cstdio>
 
 #include "imgui.h"
 #include "imgui_impl_win32.h"
@@ -32,7 +31,7 @@ static HWND  g_hwnd = nullptr;
 static bool  g_show_menu = true;
 
 static Cheat g_cheat;
-static AuthResult g_auth;
+static AuthResult g_auth; // vazio, sem validacao
 
 // ---------------- D3D11 ----------------
 static bool create_device(HWND hwnd) {
@@ -90,33 +89,13 @@ static void cheat_thread() {
 
 // ---------------- main ----------------
 int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
-    // 1) auth ANTES de qualquer cheat
-    int argc = 0;
-    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    std::string key;
-    if (argv && argc >= 2) {
-        char buf[256]{};
-        WideCharToMultiByte(CP_UTF8, 0, argv[1], -1, buf, sizeof(buf), nullptr, nullptr);
-        key = buf;
-        LocalFree(argv);
-    }
+    // sem auth: abre direto
+    g_auth.valid = true;
+    g_auth.message = "auth disabled (dev build)";
+    g_auth.plan = "dev";
+    g_auth.days_left = 0;
 
-    if (key.empty()) {
-        MessageBoxA(nullptr,
-            "Brn Menu: passe a key como argumento.\nEx: BrnMenu.exe BRN-XXXX-XXXX",
-            "Brn Menu", MB_ICONERROR);
-        return 1;
-    }
-
-    Auth auth;
-    g_auth = auth.validate(key);
-    if (!g_auth.valid) {
-        std::string msg = "Brn Menu: key invalida ou expirada.\n" + g_auth.message;
-        MessageBoxA(nullptr, msg.c_str(), "Brn Menu", MB_ICONERROR);
-        return 1;
-    }
-
-    // 2) janela overlay layered + transparente
+    // janela overlay layered + transparente
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.style = CS_CLASSDC;
@@ -144,7 +123,6 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
         return 1;
     }
 
-    // 3) ImGui
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -153,11 +131,9 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
     ImGui_ImplWin32_Init(g_hwnd);
     ImGui_ImplDX11_Init(g_device, g_ctx);
 
-    // 4) thread de cheat
     std::thread cheat_t(cheat_thread);
     cheat_t.detach();
 
-    // 5) loop de render
     bool running = true;
     while (running) {
         MSG msg;
