@@ -1,0 +1,10 @@
+game_module=ROBRUN-Win64-Shipping.exe
+local_player=0x0
+entity_list=0x0
+view_matrix=0x0
+player_pos=0x0
+player_team=0x0
+player_health=0x0
+player_name=0x0
+player_bone=0x0
+max_entities=512
